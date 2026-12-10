@@ -1,0 +1,199 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official Dolt SQL Server
+    # image (dolthub/
+    # dolt-sql-server on Docker
+    # Hub, the Dolt project's
+    # own server image),
+    # version-pinned to the
+    # 2.8.2 tag for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not
+    # latest. The image is
+    # bundled unmodified. Dolt
+    # is Apache-2.0 licensed,
+    # bundled dependencies
+    # under their own licences,
+    # and the Dolt name is a
+    # trademark of its owner
+    # (see the .lang, disclosed
+    # in all 26 languages). It
+    # is a MySQL-compatible SQL
+    # database server with Git-
+    # style version control of
+    # tables (branch, commit,
+    # merge) in one container
+    # on this one port. No
+    # external database is
+    # used: all data lives in
+    # the TOS data folder
+    # (below). There is no web
+    # UI: connect with any
+    # MySQL client or the dolt
+    # CLI to <NAS>:18434.
+    image: dolthub/dolt-sql-server:2.8.2
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The TOS data folder is
+    # mounted at /var/lib/dolt,
+    # the image's own volume
+    # path and working
+    # directory: databases,
+    # server config and
+    # root-credentials.txt (the
+    # generated first-start
+    # root password, see below)
+    # live there. An empty data
+    # folder is safe: first
+    # start initializes
+    # everything (verified
+    # live). BACK UP the data
+    # folder and keep it
+    # private: anyone who can
+    # read it can read the
+    # whole database and the
+    # root credentials.
+    # Deleting the app data
+    # folder deletes all data
+    # (privacy disclosed in
+    # all 26 languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/var/lib/dolt
+    # MySQL protocol port only
+    # (3306 inside the
+    # container): clients
+    # connect to <NAS>:18434.
+    # The image also exposes
+    # 33060 and 7007, which
+    # this package does not
+    # publish. The MySQL
+    # protocol here is
+    # unencrypted (no TLS):
+    # queries and data cross
+    # the LAN in plain text, so
+    # use it only on a trusted
+    # LAN (or through a VPN /
+    # SSH tunnel) and never
+    # expose it to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages). Only this one
+    # host port is published.
+    ports:
+      - "18434:3306"
+    # No credential is
+    # packaged and none is set
+    # here: the wrapper below
+    # generates the root
+    # password on first start.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+    user: "0:0"
+    # Root is explicit. The
+    # official image has no
+    # USER: its entrypoint and
+    # the sql-server process
+    # run as root and the data
+    # files are root-owned.
+    # This root exemption is
+    # disclosed in the .lang
+    # in all 26 languages.
+    # No credential is
+    # packaged. On first start
+    # (no root-credentials.txt
+    # yet) the wrapper
+    # generates a random root
+    # password (48 hex chars),
+    # stores it in
+    # root-credentials.txt in
+    # the TOS data folder
+    # (mode 600) and passes it
+    # to the official
+    # entrypoint as
+    # DOLT_ROOT_PASSWORD with
+    # DOLT_ROOT_HOST=% so root
+    # can log in from the LAN
+    # with that password only:
+    # the packaged default
+    # empty root password is
+    # never used, and wrong
+    # passwords are rejected
+    # with Error 1045 (verified
+    # live). The password is
+    # not printed to the
+    # container log. On later
+    # starts the same file is
+    # read back, so the
+    # password survives
+    # restarts (verified
+    # live). If you change the
+    # root password with SQL,
+    # the new password wins
+    # and root-credentials.txt
+    # becomes a stale record:
+    # update or delete the
+    # record yourself, and do
+    # not delete the file
+    # expecting a reset, as a
+    # regenerated file does
+    # not change the server
+    # password (verified live).
+    # The wrapper also sets
+    # metrics.disabled=true so
+    # Dolt's anonymous usage
+    # metrics are not sent.
+    # Third-party API
+    # disclosure: with metrics
+    # disabled this package
+    # makes no third-party API
+    # calls by default; Dolt
+    # remotes such as DoltHub
+    # (dolthub.com) are
+    # contacted only if the
+    # administrator configures
+    # clone, push, pull or
+    # fetch to a remote. This
+    # is disclosed in the
+    # .lang in all 26
+    # languages.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        cd /var/lib/dolt
+        if [ ! -f root-credentials.txt ]; then
+          umask 077
+          PW=$$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+          printf 'username=root\npassword: %s\n' "$$PW" > root-credentials.txt
+          chmod 600 root-credentials.txt
+          unset PW
+        fi
+        dolt config --global --add metrics.disabled true
+        DOLT_ROOT_PASSWORD=$$(sed -n 's/^password: //p' root-credentials.txt)
+        export DOLT_ROOT_PASSWORD
+        export DOLT_ROOT_HOST=%
+        exec tini -- docker-entrypoint.sh
+    healthcheck:
+      # TCP probe of the MySQL
+      # port with the image's
+      # own bash (the image
+      # ships no healthcheck of
+      # its own and no mysql
+      # client). Verified live
+      # from a sidecar against
+      # the test server: exit 0
+      # on the running port,
+      # exit 1 on a wrong port.
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3306"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 18434
+    protocol: http
