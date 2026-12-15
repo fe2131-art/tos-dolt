@@ -91,16 +91,19 @@ services:
     environment:
       - TZ=${TZ:-Asia/Shanghai}
       - no_proxy=127.0.0.1,localhost
-    user: "0:0"
-    # Root is explicit. The
-    # official image has no
-    # USER: its entrypoint and
-    # the sql-server process
-    # run as root and the data
-    # files are root-owned.
-    # This root exemption is
-    # disclosed in the .lang
-    # in all 26 languages.
+      # HOME points at the TOS data folder: the wrapper's
+      # `dolt config --global` writes $HOME/.doltcfg, which
+      # would fail under the image-default HOME (/root) for a
+      # non-root user. (V1 remediation 2026-12-15.)
+      - HOME=/var/lib/dolt
+    # V1 remediation 2026-12-15 (campaign batch B4): runs as
+    # the unprivileged uid 1000. The official image has no
+    # USER; the sql-server process writes only the TOS app
+    # data folder (/var/lib/dolt), which the installer chowns
+    # to this UID. The image entrypoint's own ownership step
+    # is now a no-op for this UID; if it aborts on it, that
+    # must be caught at launch verification.
+    user: "1000:1000"
     # No credential is
     # packaged. On first start
     # (no root-credentials.txt
